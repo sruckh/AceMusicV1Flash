@@ -263,7 +263,7 @@ async def stream(ws: WebSocket):
         await ws.close()
 
 
-if __name__ == "__main__":
+def serve() -> None:
     uvicorn.run(
         app,
         host="0.0.0.0",
@@ -271,3 +271,7 @@ if __name__ == "__main__":
         ws_max_size=512 * 1024,
         access_log=False,
     )
+
+
+if __name__ == "__main__":
+    serve()

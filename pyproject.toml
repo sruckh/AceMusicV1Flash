@@ -6,7 +6,8 @@ select = ["E4", "E7", "E9", "F", "I", "B", "ASYNC"]
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-include = ["worker", "tests", "scripts"]
+include = ["app.py", "worker", "tests", "scripts"]
+extraPaths = ["."]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
 [tool.mypy]

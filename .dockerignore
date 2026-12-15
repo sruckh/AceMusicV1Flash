@@ -1,5 +1,6 @@
-**
+*
 !Dockerfile
+!app.py
 !requirements.txt
 !requirements-cover.txt
 !worker/

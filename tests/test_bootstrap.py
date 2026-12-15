@@ -21,7 +21,13 @@ def test_packaging():
     docker = Path("Dockerfile").read_text()
     assert ACE_COMMIT in docker
     assert "hf download" not in docker and "HF_TOKEN" not in docker
-    assert "uv sync" in docker and "hf-xet==" in docker and "worker.main" in docker
+    assert "uv sync" in docker and "hf-xet==" in docker
+    # Runpod's load-balancer pre-build check: a file entrypoint that serves /ping.
+    assert 'CMD ["python", "-u", "/app/app.py"]' in docker and "HEALTH_CHECK_PATH=/ping" in docker
+    assert "!app.py" in Path(".dockerignore").read_text()
+    import app
+
+    assert app.HEALTH_CHECK_PATH == "/ping"
 
 
 def test_hf_command(monkeypatch, tmp_path):
