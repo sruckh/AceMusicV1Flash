@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!requirements.txt
+!requirements-cover.txt
+!worker/
+!worker/*.py
+!worker/models.lock

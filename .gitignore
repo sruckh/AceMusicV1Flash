@@ -1,0 +1,15 @@
+.env*
+!.env.example
+.venv/
+*.pyc
+__pycache__/
+.*cache/
+graft/
+.trail/
+.tokensave/
+*.safetensors
+*.npz
+*.f32
+*.flac
+*.mp3
+*.wav
