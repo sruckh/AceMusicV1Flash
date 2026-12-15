@@ -5,3 +5,8 @@
 !worker/
 !worker/*.py
 !worker/models.lock
+# Local AI assistant and MCP configuration (already excluded above; kept explicit)
+.mcp.json
+.mcp.local.json
+.claude/
+.serena/
