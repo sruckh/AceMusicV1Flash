@@ -13,6 +13,7 @@ RUN curl -fsSL --retry 3 "https://codeload.github.com/ACE-Music/ACE-Music-V1-Fla
  && tar -xzf /tmp/ace.tar.gz -C /tmp/ace --strip-components=1 \
  && mv /tmp/ace/acemusic /tmp/ace/uv.lock /tmp/ace/pyproject.toml /tmp/ace/LICENSE . \
  && rm -rf /tmp/ace /tmp/ace.tar.gz \
+ && uv sync --python 3.12 --frozen --no-install-project --no-dev --extra pytorch \
  && test -f acemusic/data/warmup.json
 
 WORKDIR /app
