@@ -51,7 +51,7 @@ def initialize(engine: Engine) -> Service:
             log.exception("Model download failed; worker will not become ready")
             raise
         runtime = environments.result()
-    engine.start(flash, runtime.ace_python)
+    engine.start(flash, runtime.ace_python, runtime.cache)
     return Service(engine, jobs, covers, runtime.cover_python)
 
 

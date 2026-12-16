@@ -28,6 +28,9 @@ COVER_REQUIREMENTS = Path(__file__).resolve().parent.parent / "requirements-cove
 class Runtime:
     ace_python: Path
     cover_python: Path
+    # Compiled kernels (vLLM, Triton, Inductor). Lives beside the environments so a
+    # rebuilt environment never reuses kernels built against different packages.
+    cache: Path
 
 
 def env_set(ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -> str:
@@ -61,7 +64,11 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
     key = env_set(ace, cover)
     folder = root / "envs" / key
     marker = folder / "runtime.complete.json"
-    runtime = Runtime(folder / "ace" / "bin" / "python", folder / "cover" / "bin" / "python")
+    runtime = Runtime(
+        folder / "ace" / "bin" / "python",
+        folder / "cover" / "bin" / "python",
+        folder / "compile-cache",
+    )
     with lock(root / "locks" / "runtime", wait=True):
         if (
             read(marker).get("env_set") == key
@@ -73,7 +80,7 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
         marker.unlink(missing_ok=True)
         # No flag means an earlier install died partway. uv trusts installed-package records,
         # so a half-copied environment looks complete to `uv sync`: rebuild both from scratch.
-        for env_dir in (folder / "ace", folder / "cover"):
+        for env_dir in (folder / "ace", folder / "cover", runtime.cache):
             shutil.rmtree(env_dir, ignore_errors=True)
         folder.mkdir(parents=True, exist_ok=True)
         cache = root / "uv-cache"

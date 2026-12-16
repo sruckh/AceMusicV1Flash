@@ -9,7 +9,7 @@ import pytest
 
 from worker import ACE_COMMIT
 from worker import bootstrap as boot
-from worker.engine import offline_env
+from worker.engine import compile_cache_env, offline_env
 
 
 def test_packaging():
@@ -62,6 +62,10 @@ def test_hf_command(monkeypatch, tmp_path):
     assert kw["env"]["HF_XET_HIGH_PERFORMANCE"] == "1"
     assert "B2_APP_KEY" not in kw["env"]
     assert "HF_TOKEN" not in offline_env() and "B2_APP_KEY" not in offline_env()
+    cache = compile_cache_env(tmp_path / "kernels")
+    assert all(v.startswith(str(tmp_path / "kernels")) for v in cache.values())
+    assert {"HOME", "VLLM_CACHE_ROOT", "TRITON_CACHE_DIR", "TORCHINDUCTOR_CACHE_DIR"} <= set(cache)
+    assert Path(cache["HOME"]).is_dir()
     monkeypatch.delenv("HF_TOKEN")
     with pytest.raises(RuntimeError, match="HF_TOKEN"):
         boot.download(model, tmp_path, ["a"])

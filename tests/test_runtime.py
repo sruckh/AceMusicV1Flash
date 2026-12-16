@@ -58,8 +58,13 @@ def test_missing_flag_or_new_lock_reinstalls(fake):
     stale = first.ace_python.parents[1] / "lib" / "half-copied.py"
     stale.parent.mkdir(parents=True)
     stale.write_text("")
+    kernel = first.cache / "triton" / "old-kernel"
+    kernel.parent.mkdir(parents=True)
+    kernel.write_text("")
     rt.install_env(root, ace, cover)
     assert not stale.exists()  # an interrupted install is rebuilt, not trusted
+    assert not kernel.exists()  # kernels built against the old packages go with them
+    assert first.cache.parent == first.ace_python.parents[2]
     assert sum(c[:2] == ["uv", "sync"] for c in calls) == 2
     (ace / "uv.lock").write_text("lock v2")
     second = rt.install_env(root, ace, cover)

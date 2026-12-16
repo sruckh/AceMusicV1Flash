@@ -37,6 +37,18 @@ def offline_env() -> dict[str, str]:
     return env
 
 
+def compile_cache_env(cache: Path) -> dict[str, str]:
+    """Keep compiled kernels on the volume; the container disk is wiped on every restart."""
+    home = cache / "home"  # catches libraries that write to ~/.cache without a setting
+    home.mkdir(parents=True, exist_ok=True)
+    return dict(
+        HOME=str(home),
+        VLLM_CACHE_ROOT=str(cache / "vllm"),
+        TRITON_CACHE_DIR=str(cache / "triton"),
+        TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"),
+    )
+
+
 class Engine:
     def __init__(self, work: Path):
         self.work = work
@@ -48,7 +60,7 @@ class Engine:
         self.serial = 0
         self.ready = False
 
-    def start(self, models: Path, python: Path) -> None:
+    def start(self, models: Path, python: Path, cache: Path) -> None:
         cmd = [
             str(python),
             "-m",
@@ -66,20 +78,27 @@ class Engine:
             "--audio-device",
             "cuda",
         ]
-        self.launch(cmd, ACE)
+        self.launch(cmd, ACE, compile_cache_env(cache))
 
-    def launch(self, cmd: list[str], cwd: Path) -> None:
+    def launch(self, cmd: list[str], cwd: Path, extra_env: dict[str, str] | None = None) -> None:
         self.proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=cwd,
-            env=offline_env(),
+            env={**offline_env(), **(extra_env or {})},
             start_new_session=True,
         )
         threading.Thread(target=self._listen, daemon=True).start()
-        deadline = time.monotonic() + 900
+        # First start on a fresh volume compiles vLLM kernels (~13 min on an RTX 5090).
+        limit = int(os.getenv("ACE_WARMUP_SECONDS", "1800"))
+        started = time.monotonic()
+        deadline = started + limit
+        heartbeat = started + 60
         while time.monotonic() < deadline:
+            if time.monotonic() >= heartbeat:
+                log.info("ACE engine still warming up (%.0f s of %d s)", heartbeat - started, limit)
+                heartbeat += 60
             reply = self.rpc("hello", {})
             if reply["protocol"] != 1:
                 raise RuntimeError("ACE executor protocol mismatch")
