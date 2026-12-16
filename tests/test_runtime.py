@@ -12,6 +12,9 @@ def fake(monkeypatch, tmp_path):
     ace.mkdir()
     (ace / "uv.lock").write_text("lock v1")
     (ace / "pyproject.toml").write_text("[project]")
+    ace_python = ace / ".venv" / "bin" / "python"
+    ace_python.parent.mkdir(parents=True)
+    ace_python.write_text("")
     cover = tmp_path / "requirements-cover.txt"
     cover.write_text("torch==2.8.0")
     calls: list[list[str]] = []
@@ -24,11 +27,7 @@ def fake(monkeypatch, tmp_path):
         env = kw["env"]
         assert not {"HF_TOKEN", "B2_APP_KEY", "B2_KEY_ID", "ACE_API_KEY"} & set(env)
         assert env["UV_PYTHON_INSTALL_DIR"].startswith(str(tmp_path / "root"))
-        if args[:2] == ["uv", "sync"]:
-            target = Path(env["UV_PROJECT_ENVIRONMENT"]) / "bin"
-            target.mkdir(parents=True, exist_ok=True)
-            (target / "python").write_text("")
-            assert kw["cwd"] == ace and "--frozen" in args and "vllm" in args
+        assert args[:2] != ["uv", "sync"]  # ACE's environment comes from the image
         if args[:2] == ["uv", "venv"]:
             target = Path(args[-1]) / "bin"
             target.mkdir(parents=True, exist_ok=True)
@@ -38,41 +37,48 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_TOKEN", "secret")
     monkeypatch.setenv("B2_APP_KEY", "secret")
     monkeypatch.setattr(rt.subprocess, "run", run)
-    return tmp_path / "root", ace, cover, calls
+
+    def install():
+        return rt.install_env(tmp_path / "root", ace, cover, ace_python)
+
+    return install, ace, ace_python, calls
 
 
 def test_install_once_then_skip(fake):
-    root, ace, cover, calls = fake
-    first = rt.install_env(root, ace, cover)
-    assert first.ace_python.exists() and first.cover_python.exists()
-    assert [c[:2] for c in calls[:3]] == [["uv", "sync"], ["uv", "venv"], ["uv", "pip"]]
+    install, _, ace_python, calls = fake
+    first = install()
+    assert first.ace_python == ace_python and first.cover_python.exists()
+    assert [c[:2] for c in calls[:2]] == [["uv", "venv"], ["uv", "pip"]]
     installed = len(calls)
-    assert rt.install_env(root, ace, cover) == first
+    assert install() == first
     assert len(calls) == installed  # flag present: no reinstall
 
 
 def test_missing_flag_or_new_lock_reinstalls(fake):
-    root, ace, cover, calls = fake
-    first = rt.install_env(root, ace, cover)
-    (first.ace_python.parents[2] / "runtime.complete.json").unlink()
-    stale = first.ace_python.parents[1] / "lib" / "half-copied.py"
+    install, ace, _, calls = fake
+    first = install()
+    (first.cover_python.parents[2] / "runtime.complete.json").unlink()
+    stale = first.cover_python.parents[1] / "lib" / "half-copied.py"
     stale.parent.mkdir(parents=True)
     stale.write_text("")
-    kernel = first.cache / "triton" / "old-kernel"
-    kernel.parent.mkdir(parents=True)
-    kernel.write_text("")
-    rt.install_env(root, ace, cover)
+    install()
     assert not stale.exists()  # an interrupted install is rebuilt, not trusted
-    assert not kernel.exists()  # kernels built against the old packages go with them
-    assert first.cache.parent == first.ace_python.parents[2]
-    assert sum(c[:2] == ["uv", "sync"] for c in calls) == 2
+    assert sum(c[:2] == ["uv", "venv"] for c in calls) == 2
     (ace / "uv.lock").write_text("lock v2")
-    second = rt.install_env(root, ace, cover)
-    assert second != first and sum(c[:2] == ["uv", "sync"] for c in calls) == 3
+    second = install()
+    assert second != first and sum(c[:2] == ["uv", "venv"] for c in calls) == 3
 
 
-def test_failed_install_publishes_no_flag(fake, monkeypatch, caplog):
-    root, ace, cover, _ = fake
+def test_missing_image_environment_fails_fast(fake):
+    install, _, ace_python, calls = fake
+    ace_python.unlink()
+    with pytest.raises(RuntimeError, match="missing from the image"):
+        install()
+    assert not calls
+
+
+def test_failed_install_publishes_no_flag(fake, monkeypatch, caplog, tmp_path):
+    install, *_ = fake
 
     def fail(args, **kw):
         kw["stdout"].write("ModuleNotFoundError: No module named 'x'\n")
@@ -81,7 +87,7 @@ def test_failed_install_publishes_no_flag(fake, monkeypatch, caplog):
     monkeypatch.setattr(rt.subprocess, "run", fail)
     with caplog.at_level("ERROR", logger="uvicorn.error"):
         with pytest.raises(subprocess.CalledProcessError):
-            rt.install_env(root, ace, cover)
-    assert not list(root.rglob("runtime.complete.json"))
+            install()
+    assert not list((tmp_path / "root").rglob("runtime.complete.json"))
     # The cause reaches the container log, not only install.log on the volume.
     assert "No module named 'x'" in caplog.text

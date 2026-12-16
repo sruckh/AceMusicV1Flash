@@ -9,7 +9,7 @@ import pytest
 
 from worker import ACE_COMMIT
 from worker import bootstrap as boot
-from worker.engine import compile_cache_env, offline_env
+from worker.engine import ACE_PYTHON, offline_env
 
 
 def test_packaging():
@@ -24,8 +24,10 @@ def test_packaging():
     assert "hf-xet==" in docker
     # hf 1.4.1 imports click; typer>=0.25 no longer installs it. The build runs hf to prove it.
     assert "typer==0.24.0" in docker and "click==" in docker and "hf version" in docker
-    # Heavy environments are installed on the volume at runtime, never baked into the image.
-    assert not any(w in docker for w in ("uv sync", "torch", "vllm", "/opt/cover"))
+    # ACE's locked environment runs from the image; SheetSage2's is installed on the volume.
+    assert "--extra pytorch --extra vllm" in docker and "--frozen" in docker
+    assert f"{ACE_PYTHON.parent.parent}" in docker and "import torch, vllm" in docker
+    assert "/opt/cover" not in docker and "-r requirements-cover.txt" not in docker
     # Runpod's load-balancer pre-build check: a file entrypoint that serves /ping.
     assert 'CMD ["python", "-u", "/app/app.py"]' in docker and "HEALTH_CHECK_PATH=/ping" in docker
     assert "!app.py" in Path(".dockerignore").read_text()
@@ -62,10 +64,6 @@ def test_hf_command(monkeypatch, tmp_path):
     assert kw["env"]["HF_XET_HIGH_PERFORMANCE"] == "1"
     assert "B2_APP_KEY" not in kw["env"]
     assert "HF_TOKEN" not in offline_env() and "B2_APP_KEY" not in offline_env()
-    cache = compile_cache_env(tmp_path / "kernels")
-    assert all(v.startswith(str(tmp_path / "kernels")) for v in cache.values())
-    assert {"HOME", "VLLM_CACHE_ROOT", "TRITON_CACHE_DIR", "TORCHINDUCTOR_CACHE_DIR"} <= set(cache)
-    assert Path(cache["HOME"]).is_dir()
     monkeypatch.delenv("HF_TOKEN")
     with pytest.raises(RuntimeError, match="HF_TOKEN"):
         boot.download(model, tmp_path, ["a"])

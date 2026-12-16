@@ -1,8 +1,11 @@
-"""Install the heavy Python environments on the network volume once, then reuse them.
+"""Locate ACE's environment in the image; install SheetSage2's on the network volume once.
 
-The image carries only the ACE source and the API. PyTorch, vLLM and the CUDA wheels
-(~10 GB) and the separate SheetSage2 environment (~5 GB) live in a versioned folder on
-the volume, guarded by a completion flag, exactly like the model weights.
+ACE's PyTorch/vLLM environment is baked into the image (/opt/ace/.venv) and runs from the
+container's local disk. Running it from the network volume made every import ~15x slower
+(91 s against 6.3 s) and stretched the vLLM engine start past 13 minutes on an RTX 5090.
+
+The SheetSage2 environment (~5 GB, Python 3.11, cover jobs only) stays on the volume, in a
+versioned folder guarded by a completion flag, exactly like the model weights.
 """
 
 import hashlib
@@ -15,7 +18,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .engine import ACE
+from .engine import ACE, ACE_PYTHON
 from .volume import lock, read, save
 
 log = logging.getLogger("uvicorn.error")
@@ -28,13 +31,11 @@ COVER_REQUIREMENTS = Path(__file__).resolve().parent.parent / "requirements-cove
 class Runtime:
     ace_python: Path
     cover_python: Path
-    # Compiled kernels (vLLM, Triton, Inductor). Lives beside the environments so a
-    # rebuilt environment never reuses kernels built against different packages.
-    cache: Path
 
 
 def env_set(ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -> str:
-    """Changes whenever anything that determines the installed packages changes."""
+    """Names the volume folder. Kept identical to the layout that also held ACE's
+    environment, so volumes that already have the SheetSage2 install reuse it."""
     digest = hashlib.sha256(f"{SCHEMA}:{sys.version_info[:2]}".encode())
     for path in (ace / "uv.lock", ace / "pyproject.toml", cover):
         digest.update(path.read_bytes())
@@ -60,28 +61,26 @@ def _run(args: list[str], *, env: dict[str, str], cwd: Path, logfile: Path) -> N
     log.info("Environment install step done in %.0f s", time.monotonic() - started)
 
 
-def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -> Runtime:
+def install_env(
+    root: Path,
+    ace: Path = ACE,
+    cover: Path = COVER_REQUIREMENTS,
+    ace_python: Path = ACE_PYTHON,
+) -> Runtime:
+    if not ace_python.exists():
+        raise RuntimeError(f"ACE environment missing from the image: {ace_python}")
     key = env_set(ace, cover)
     folder = root / "envs" / key
     marker = folder / "runtime.complete.json"
-    runtime = Runtime(
-        folder / "ace" / "bin" / "python",
-        folder / "cover" / "bin" / "python",
-        folder / "compile-cache",
-    )
+    runtime = Runtime(ace_python, folder / "cover" / "bin" / "python")
     with lock(root / "locks" / "runtime", wait=True):
-        if (
-            read(marker).get("env_set") == key
-            and runtime.ace_python.exists()
-            and runtime.cover_python.exists()
-        ):
-            log.info("Python environments ready on volume (%s)", key)
+        if read(marker).get("env_set") == key and runtime.cover_python.exists():
+            log.info("SheetSage2 environment ready on volume (%s)", key)
             return runtime
         marker.unlink(missing_ok=True)
         # No flag means an earlier install died partway. uv trusts installed-package records,
-        # so a half-copied environment looks complete to `uv sync`: rebuild both from scratch.
-        for env_dir in (folder / "ace", folder / "cover", runtime.cache):
-            shutil.rmtree(env_dir, ignore_errors=True)
+        # so a half-copied environment looks complete: rebuild it from scratch.
+        shutil.rmtree(folder / "cover", ignore_errors=True)
         folder.mkdir(parents=True, exist_ok=True)
         cache = root / "uv-cache"
         # No credentials: uv only reads public package indexes.
@@ -93,26 +92,8 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
             UV_HTTP_TIMEOUT="300",
         )
         logfile = folder / "install.log"
-        log.info("Installing Python environments on volume (%s); see %s", key, logfile)
+        log.info("Installing the SheetSage2 environment on volume (%s); see %s", key, logfile)
         started = time.monotonic()
-        _run(
-            [
-                "uv",
-                "sync",
-                "--frozen",
-                "--no-install-project",
-                "--no-dev",
-                "--python",
-                sys.executable,
-                "--extra",
-                "pytorch",
-                "--extra",
-                "vllm",
-            ],
-            env={**env, "UV_PROJECT_ENVIRONMENT": str(folder / "ace")},
-            cwd=ace,
-            logfile=logfile,
-        )
         _run(
             [
                 "uv",
@@ -133,13 +114,7 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
             cwd=folder,
             logfile=logfile,
         )
-        # Proves the environments import before the flag can be published.
-        _run(
-            [str(runtime.ace_python), "-c", "import torch, vllm, transformers"],
-            env=env,
-            cwd=ace,
-            logfile=logfile,
-        )
+        # Proves the environment imports before the flag can be published.
         _run(
             [str(runtime.cover_python), "-c", "import torch, transformers"],
             env=env,
@@ -148,5 +123,5 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
         )
         save(marker, dict(schema=SCHEMA, env_set=key, completed=time.time()))
         subprocess.run(["rm", "-rf", str(cache)], check=False)
-        log.info("Python environments installed in %.0f s", time.monotonic() - started)
+        log.info("SheetSage2 environment installed in %.0f s", time.monotonic() - started)
     return runtime

@@ -40,7 +40,7 @@ def initialize(engine: Engine) -> Service:
     root = volume / "acemusic-v1-flash"
     jobs = Jobs(root, Storage())
     jobs.cleanup()
-    # Models and Python environments live on the volume; fetch whatever is missing in parallel.
+    # Models and the SheetSage2 environment live on the volume; fetch what is missing in parallel.
     with ThreadPoolExecutor(max_workers=2) as pool:
         models = pool.submit(bootstrap, root, volume / "huggingface-cache/hub")
         environments = pool.submit(install_env, root)
@@ -51,7 +51,7 @@ def initialize(engine: Engine) -> Service:
             log.exception("Model download failed; worker will not become ready")
             raise
         runtime = environments.result()
-    engine.start(flash, runtime.ace_python, runtime.cache)
+    engine.start(flash, runtime.ace_python)
     return Service(engine, jobs, covers, runtime.cover_python)
 
 

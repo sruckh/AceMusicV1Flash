@@ -16,6 +16,8 @@ from fastapi import HTTPException
 log = logging.getLogger("uvicorn.error")
 Json = dict[str, Any]
 ACE = Path("/opt/ace")
+# ACE's locked PyTorch/vLLM environment, installed in the image by the Dockerfile.
+ACE_PYTHON = ACE / ".venv/bin/python"
 COVER_RUNNER = ACE / "acemusic/cover/sheetsage2_runner.py"
 
 
@@ -37,18 +39,6 @@ def offline_env() -> dict[str, str]:
     return env
 
 
-def compile_cache_env(cache: Path) -> dict[str, str]:
-    """Keep compiled kernels on the volume; the container disk is wiped on every restart."""
-    home = cache / "home"  # catches libraries that write to ~/.cache without a setting
-    home.mkdir(parents=True, exist_ok=True)
-    return dict(
-        HOME=str(home),
-        VLLM_CACHE_ROOT=str(cache / "vllm"),
-        TRITON_CACHE_DIR=str(cache / "triton"),
-        TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"),
-    )
-
-
 class Engine:
     def __init__(self, work: Path):
         self.work = work
@@ -60,7 +50,7 @@ class Engine:
         self.serial = 0
         self.ready = False
 
-    def start(self, models: Path, python: Path, cache: Path) -> None:
+    def start(self, models: Path, python: Path) -> None:
         cmd = [
             str(python),
             "-m",
@@ -78,19 +68,19 @@ class Engine:
             "--audio-device",
             "cuda",
         ]
-        self.launch(cmd, ACE, compile_cache_env(cache))
+        self.launch(cmd, ACE)
 
-    def launch(self, cmd: list[str], cwd: Path, extra_env: dict[str, str] | None = None) -> None:
+    def launch(self, cmd: list[str], cwd: Path) -> None:
         self.proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             cwd=cwd,
-            env={**offline_env(), **(extra_env or {})},
+            env=offline_env(),
             start_new_session=True,
         )
         threading.Thread(target=self._listen, daemon=True).start()
-        # First start on a fresh volume compiles vLLM kernels (~13 min on an RTX 5090).
+        # Headroom for vLLM's kernel compilation on a cold container.
         limit = int(os.getenv("ACE_WARMUP_SECONDS", "1800"))
         started = time.monotonic()
         deadline = started + limit
