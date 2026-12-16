@@ -8,12 +8,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The upstream engine runs from its source tree (including warmup data), not the desktop app.
 ARG ACE_COMMIT=acf7d68013590a6d23de474d53e1537b7f7e8e32
 WORKDIR /opt/ace
+COPY docker/install-ace.sh /tmp/install-ace.sh
 RUN curl -fsSL --retry 3 "https://codeload.github.com/ACE-Music/ACE-Music-V1-Flash/tar.gz/${ACE_COMMIT}" -o /tmp/ace.tar.gz \
  && mkdir /tmp/ace \
  && tar -xzf /tmp/ace.tar.gz -C /tmp/ace --strip-components=1 \
  && mv /tmp/ace/acemusic /tmp/ace/uv.lock /tmp/ace/pyproject.toml /tmp/ace/LICENSE . \
  && rm -rf /tmp/ace /tmp/ace.tar.gz \
- && uv sync --python 3.12 --frozen --no-install-project --no-dev --extra pytorch \
+ && sh /tmp/install-ace.sh \
  && test -f acemusic/data/warmup.json
 
 WORKDIR /app
