@@ -37,12 +37,15 @@ def env_set(ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -> str:
 
 
 def _run(args: list[str], *, env: dict[str, str], cwd: Path, logfile: Path) -> None:
+    started = time.monotonic()
+    log.info("Environment install step: %s", " ".join(args[:3]))
     with logfile.open("a") as out:
         out.write(f"\n$ {' '.join(args)}\n")
         out.flush()
         subprocess.run(
             args, env=env, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, check=True, timeout=3600
         )
+    log.info("Environment install step done in %.0f s", time.monotonic() - started)
 
 
 def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -> Runtime:

@@ -18,9 +18,12 @@ RUN curl -fsSL --retry 3 "https://codeload.github.com/ACE-Music/ACE-Music-V1-Fla
 
 WORKDIR /app
 # Separate small CLI for model downloads: no dependence on either model environment.
+# typer>=0.25 dropped its click dependency, which hf 1.4.1 imports directly; pin both.
 RUN uv venv /opt/hf --python 3.12 \
  && uv pip install --python /opt/hf/bin/python huggingface-hub==1.4.1 hf-xet==1.2.0 \
- && ln -s /opt/hf/bin/hf /usr/local/bin/hf
+    typer==0.24.0 click==8.5.1 \
+ && ln -s /opt/hf/bin/hf /usr/local/bin/hf \
+ && hf version
 COPY requirements.txt requirements-cover.txt ./
 RUN uv pip install --system -r requirements.txt
 COPY worker/ worker/

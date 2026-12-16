@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +54,14 @@ def verified(path: Path, size: int, digest: str, quick: bool) -> bool:
     return h.hexdigest() == digest
 
 
+def redact(text: str, token: str) -> str:
+    """Last line of a CLI error, without URLs (which may be signed) or the token."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    last = lines[-1] if lines else "no error output"
+    last = re.sub(r"https?://\S+", "<url>", last).replace(token, "<token>")
+    return re.sub(r"hf_[A-Za-z0-9]{8,}", "<token>", last)[:300]
+
+
 def download(model: Model, folder: Path, missing: list[str]) -> None:
     token = os.environ.get("HF_TOKEN", "").strip()
     if not token:
@@ -84,22 +93,21 @@ def download(model: Model, folder: Path, missing: list[str]) -> None:
         log.info(
             "Downloading %d missing files from %s (attempt %d)", len(missing), model.repo, attempt + 1
         )
-        # Do not forward CLI traces containing signed URLs or credentials.
         try:
-            if (
-                subprocess.run(
-                    args,
-                    env=env,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=1800,
-                    check=False,
-                ).returncode
-                == 0
-            ):
+            result = subprocess.run(
+                args,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=1800,
+                check=False,
+            )
+            if result.returncode == 0:
                 return
+            log.warning("hf download failed: %s", redact(result.stderr or "", token))
         except subprocess.TimeoutExpired:
-            pass
+            log.warning("hf download timed out for %s", model.repo)
         if attempt < 2:
             time.sleep(2 ** (attempt + 1))
     raise RuntimeError(f"hf download failed for {model.repo}; check HF_TOKEN, storage and network")

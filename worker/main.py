@@ -44,7 +44,12 @@ def initialize(engine: Engine) -> Service:
     with ThreadPoolExecutor(max_workers=2) as pool:
         models = pool.submit(bootstrap, root, volume / "huggingface-cache/hub")
         environments = pool.submit(install_env, root)
-        flash, covers = models.result()
+        try:
+            flash, covers = models.result()
+        except Exception:
+            # Report now: leaving the block still waits for the environment install to end.
+            log.exception("Model download failed; worker will not become ready")
+            raise
         runtime = environments.result()
     engine.start(flash, runtime.ace_python)
     return Service(engine, jobs, covers, runtime.cover_python)

@@ -22,6 +22,8 @@ def test_packaging():
     assert ACE_COMMIT in docker
     assert "hf download" not in docker and "HF_TOKEN" not in docker
     assert "hf-xet==" in docker
+    # hf 1.4.1 imports click; typer>=0.25 no longer installs it. The build runs hf to prove it.
+    assert "typer==0.24.0" in docker and "click==" in docker and "hf version" in docker
     # Heavy environments are installed on the volume at runtime, never baked into the image.
     assert not any(w in docker for w in ("uv sync", "torch", "vllm", "/opt/cover"))
     # Runpod's load-balancer pre-build check: a file entrypoint that serves /ping.
@@ -64,6 +66,19 @@ def test_hf_command(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="HF_TOKEN"):
         boot.download(model, tmp_path, ["a"])
     assert runner.call_count == 1
+
+
+def test_download_failure_logs_redacted_reason(monkeypatch, tmp_path, caplog):
+    error = "Traceback ...\nHTTPError: 401 for https://cdn.example/x?sig=abc token test-secret hf_abcdefghijkl"
+    runner = Mock(return_value=subprocess.CompletedProcess([], 1, stderr=error))
+    monkeypatch.setattr(subprocess, "run", runner)
+    monkeypatch.setattr(boot.time, "sleep", lambda _: None)
+    monkeypatch.setenv("HF_TOKEN", "test-secret")
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        with pytest.raises(RuntimeError, match="hf download failed"):
+            boot.download(boot.models()[1], tmp_path, ["a"])
+    assert runner.call_count == 3 and "401" in caplog.text
+    assert not any(s in caplog.text for s in ("sig=abc", "test-secret", "hf_abcdefghijkl"))
 
 
 @pytest.fixture
