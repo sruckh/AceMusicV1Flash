@@ -8,6 +8,7 @@ the volume, guarded by a completion flag, exactly like the model weights.
 import hashlib
 import logging
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -19,6 +20,7 @@ from .volume import lock, read, save
 
 log = logging.getLogger("uvicorn.error")
 SCHEMA = 1
+TAIL_LINES = 40
 COVER_REQUIREMENTS = Path(__file__).resolve().parent.parent / "requirements-cover.txt"
 
 
@@ -42,9 +44,16 @@ def _run(args: list[str], *, env: dict[str, str], cwd: Path, logfile: Path) -> N
     with logfile.open("a") as out:
         out.write(f"\n$ {' '.join(args)}\n")
         out.flush()
-        subprocess.run(
-            args, env=env, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, check=True, timeout=3600
-        )
+        try:
+            subprocess.run(
+                args, env=env, cwd=cwd, stdout=out, stderr=subprocess.STDOUT, check=True, timeout=3600
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            # The volume is not readable from outside a worker: show why in the container log.
+            out.flush()
+            tail = logfile.read_text(errors="replace").splitlines()[-TAIL_LINES:]
+            log.error("Environment install step failed; end of %s:\n%s", logfile, "\n".join(tail))
+            raise
     log.info("Environment install step done in %.0f s", time.monotonic() - started)
 
 
@@ -62,6 +71,10 @@ def install_env(root: Path, ace: Path = ACE, cover: Path = COVER_REQUIREMENTS) -
             log.info("Python environments ready on volume (%s)", key)
             return runtime
         marker.unlink(missing_ok=True)
+        # No flag means an earlier install died partway. uv trusts installed-package records,
+        # so a half-copied environment looks complete to `uv sync`: rebuild both from scratch.
+        for env_dir in (folder / "ace", folder / "cover"):
+            shutil.rmtree(env_dir, ignore_errors=True)
         folder.mkdir(parents=True, exist_ok=True)
         cache = root / "uv-cache"
         # No credentials: uv only reads public package indexes.

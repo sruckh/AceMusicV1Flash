@@ -55,20 +55,28 @@ def test_missing_flag_or_new_lock_reinstalls(fake):
     root, ace, cover, calls = fake
     first = rt.install_env(root, ace, cover)
     (first.ace_python.parents[2] / "runtime.complete.json").unlink()
+    stale = first.ace_python.parents[1] / "lib" / "half-copied.py"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("")
     rt.install_env(root, ace, cover)
+    assert not stale.exists()  # an interrupted install is rebuilt, not trusted
     assert sum(c[:2] == ["uv", "sync"] for c in calls) == 2
     (ace / "uv.lock").write_text("lock v2")
     second = rt.install_env(root, ace, cover)
     assert second != first and sum(c[:2] == ["uv", "sync"] for c in calls) == 3
 
 
-def test_failed_install_publishes_no_flag(fake, monkeypatch):
+def test_failed_install_publishes_no_flag(fake, monkeypatch, caplog):
     root, ace, cover, _ = fake
 
     def fail(args, **kw):
+        kw["stdout"].write("ModuleNotFoundError: No module named 'x'\n")
         raise subprocess.CalledProcessError(1, args)
 
     monkeypatch.setattr(rt.subprocess, "run", fail)
-    with pytest.raises(subprocess.CalledProcessError):
-        rt.install_env(root, ace, cover)
+    with caplog.at_level("ERROR", logger="uvicorn.error"):
+        with pytest.raises(subprocess.CalledProcessError):
+            rt.install_env(root, ace, cover)
     assert not list(root.rglob("runtime.complete.json"))
+    # The cause reaches the container log, not only install.log on the volume.
+    assert "No module named 'x'" in caplog.text
