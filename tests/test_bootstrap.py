@@ -21,6 +21,8 @@ def test_packaging():
     docker = Path("Dockerfile").read_text()
     assert ACE_COMMIT in docker
     assert "hf download" not in docker and "HF_TOKEN" not in docker
+    # Runpod's pre-build check treats "/* ... */" as a block comment and rejects the file.
+    assert "*/" not in docker
     assert "uv sync" in docker and "hf-xet==" in docker
     # Runpod's load-balancer pre-build check: a file entrypoint that serves /ping.
     assert 'CMD ["python", "-u", "/app/app.py"]' in docker and "HEALTH_CHECK_PATH=/ping" in docker
