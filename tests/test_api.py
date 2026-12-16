@@ -29,7 +29,7 @@ def peer(tmp_path, storage):
         ],
         tmp_path,
     )
-    return Service(engine, Jobs(tmp_path / "shared", storage), tmp_path)
+    return Service(engine, Jobs(tmp_path / "shared", storage), tmp_path, tmp_path / "cover-python")
 
 
 @pytest.fixture

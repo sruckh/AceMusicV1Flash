@@ -5,22 +5,26 @@ ENV UV_NO_CACHE=1 UV_HTTP_TIMEOUT=300 PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl ffmpeg libsndfile1 libgomp1 build-essential && rm -rf /var/lib/apt/lists/*
 
-# The upstream engine runs from its source tree (including warmup data), not the desktop app.
+# Only the pinned ACE source (a few MB) is baked in. Its PyTorch/vLLM environment and the
+# SheetSage2 environment are installed once on the network volume by worker/runtime.py.
 ARG ACE_COMMIT=acf7d68013590a6d23de474d53e1537b7f7e8e32
 WORKDIR /opt/ace
-COPY docker/install-ace.sh /tmp/install-ace.sh
 RUN curl -fsSL --retry 3 "https://codeload.github.com/ACE-Music/ACE-Music-V1-Flash/tar.gz/${ACE_COMMIT}" -o /tmp/ace.tar.gz \
  && mkdir /tmp/ace \
  && tar -xzf /tmp/ace.tar.gz -C /tmp/ace --strip-components=1 \
  && mv /tmp/ace/acemusic /tmp/ace/uv.lock /tmp/ace/pyproject.toml /tmp/ace/LICENSE . \
  && rm -rf /tmp/ace /tmp/ace.tar.gz \
- && sh /tmp/install-ace.sh \
  && test -f acemusic/data/warmup.json
 
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Separate small CLI for model downloads: no dependence on either model environment.
+RUN uv venv /opt/hf --python 3.12 \
+ && uv pip install --python /opt/hf/bin/python huggingface-hub==1.4.1 hf-xet==1.2.0 \
+ && ln -s /opt/hf/bin/hf /usr/local/bin/hf
+COPY requirements.txt requirements-cover.txt ./
+RUN uv pip install --system -r requirements.txt
 COPY worker/ worker/
 COPY app.py .
+RUN python -c 'import os, app; assert app.app and os.environ.get("ACE_COMMIT")'
 EXPOSE 8000
 CMD ["python", "-u", "/app/app.py"]

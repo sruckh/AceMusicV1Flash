@@ -45,8 +45,9 @@ class Channel:
 
 
 class Service:
-    def __init__(self, engine: Engine, jobs: Jobs, models: Path):
+    def __init__(self, engine: Engine, jobs: Jobs, models: Path, cover_python: Path):
         self.engine, self.jobs, self.models = engine, jobs, models
+        self.cover_python = cover_python
         self.slot = threading.Lock()
         self.interval = max(30, int(os.getenv("CHECKPOINT_SECONDS", "90")))
 
@@ -132,7 +133,10 @@ class Service:
                         self.jobs.record(folder, state, "transcribing")
                         ch.emit({"event": "transcribing"})
                         report = transcribe(
-                            song.source_audio, song.preserve == "melody_only", self.models
+                            song.source_audio,
+                            song.preserve == "melody_only",
+                            self.models,
+                            self.cover_python,
                         )
                         state.update(report)
                         ch.emit({"event": "abc_final", "text": report["abc"]})

@@ -56,7 +56,7 @@ def fetch_audio(url: str, target: Path) -> None:
         raise HTTPException(422, "Source download failed") from e
 
 
-def transcribe(url: str, melody_only: bool, models: Path) -> Json:
+def transcribe(url: str, melody_only: bool, models: Path, python: Path) -> Json:
     # Decode only a small allowlist of audio containers, with no network demuxing.
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
@@ -111,7 +111,7 @@ def transcribe(url: str, melody_only: bool, models: Path) -> Json:
         except (ValueError, subprocess.SubprocessError) as exc:
             raise HTTPException(422, "Expected a decodable recording up to 600 seconds") from exc
         cmd = [
-            "/opt/cover/bin/python",
+            str(python),
             str(COVER_RUNNER),
             "--root",
             str(models),

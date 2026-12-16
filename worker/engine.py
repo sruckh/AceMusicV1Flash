@@ -48,9 +48,9 @@ class Engine:
         self.serial = 0
         self.ready = False
 
-    def start(self, models: Path) -> None:
+    def start(self, models: Path, python: Path) -> None:
         cmd = [
-            str(ACE / ".venv/bin/python"),
+            str(python),
             "-m",
             "acemusic.engine",
             "--out",

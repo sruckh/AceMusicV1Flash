@@ -1,8 +1,6 @@
 *
 !Dockerfile
 !app.py
-!docker/
-!docker/install-ace.sh
 !requirements.txt
 !requirements-cover.txt
 !worker/

@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Literal, get_args
@@ -20,6 +21,7 @@ from .bootstrap import MODEL_SET, bootstrap
 from .engine import Engine, Json
 from .jobs import Jobs
 from .media import Storage, gpu_free_mib
+from .runtime import install_env
 from .schema import Id, Operation, Song
 from .service import Channel, Service
 from .volume import Busy
@@ -38,9 +40,14 @@ def initialize(engine: Engine) -> Service:
     root = volume / "acemusic-v1-flash"
     jobs = Jobs(root, Storage())
     jobs.cleanup()
-    flash, covers = bootstrap(root, volume / "huggingface-cache/hub")
-    engine.start(flash)
-    return Service(engine, jobs, covers)
+    # Models and Python environments live on the volume; fetch whatever is missing in parallel.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        models = pool.submit(bootstrap, root, volume / "huggingface-cache/hub")
+        environments = pool.submit(install_env, root)
+        flash, covers = models.result()
+        runtime = environments.result()
+    engine.start(flash, runtime.ace_python)
+    return Service(engine, jobs, covers, runtime.cover_python)
 
 
 @asynccontextmanager

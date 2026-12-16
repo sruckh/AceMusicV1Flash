@@ -49,7 +49,7 @@ def test_real_audio_preflight(tmp_path, monkeypatch):
     run = subprocess.run
 
     def intercept(command, **kw):
-        if command[0] != "/opt/cover/bin/python":
+        if command[0] != "/volume/envs/x/cover/bin/python":
             return run(command, **kw)
         assert "--melody-only" in command
         assert kw["env"]["HF_HUB_OFFLINE"] == "1"
@@ -61,5 +61,5 @@ def test_real_audio_preflight(tmp_path, monkeypatch):
     monkeypatch.setenv("COVER_DEVICE", "cpu")
     monkeypatch.setattr(media, "fetch_audio", synthetic)
     monkeypatch.setattr(subprocess, "run", intercept)
-    result = media.transcribe("placeholder", True, tmp_path)
+    result = media.transcribe("placeholder", True, tmp_path, Path("/volume/envs/x/cover/bin/python"))
     assert result == {"abc": "K:C\nC |", "duration": 1.0}
